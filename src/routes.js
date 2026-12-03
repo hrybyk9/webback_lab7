@@ -134,13 +134,50 @@ function createRouter(photoDir) {
     })
     .all(methodNotAllowed(['GET']));
 
-  // Одна річ: поки що лише отримати (PATCH і DELETE додамо далі)
+    // Одна річ: отримати, змінити назву/опис, видалити
   router.route('/inventory/:id')
     .get(async (req, res) => {
       const item = await findItem(parseId(req.params.id));
       res.json(toJson(req, item));
     })
-    .all(methodNotAllowed(['GET']));
+    .patch(async (req, res) => {
+      const id = parseId(req.params.id);
+      const body = req.body;
+
+      // express.json розбирає лише Content-Type: application/json, інакше body буде undefined
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        throw new HttpError(400, 'Очікується JSON-об\'єкт з полями name та/або description');
+      }
+      // Клієнт може змінити лише name і description. id, photo, created_at формує сервер.
+      const extra = Object.keys(body).filter((key) => key !== 'name' && key !== 'description');
+      if (extra.length > 0) {
+        throw new HttpError(400, `Ці поля не можна змінювати: ${extra.join(', ')}`);
+      }
+      if (body.name === undefined && body.description === undefined) {
+        throw new HttpError(400, 'Передайте хоча б одне поле: name або description');
+      }
+
+      const item = await findItem(id);
+      const name = body.name === undefined ? item.name : checkName(body.name);
+      const description = body.description === undefined ? item.description : checkDescription(body.description);
+
+      const updated = await db.one(
+        'UPDATE items SET name = $1, description = $2 WHERE id = $3 RETURNING *',
+        [name, description, id],
+      );
+      res.json(toJson(req, updated));
+    })
+    .delete(async (req, res) => {
+      const id = parseId(req.params.id);
+      const deleted = await db.oneOrNone('DELETE FROM items WHERE id = $1 RETURNING *', [id]);
+      if (!deleted) {
+        throw new HttpError(404, `Річ з id ${id} не знайдено`);
+      }
+      // Разом з річчю видаляємо і її фото з диска
+      await deletePhoto(photoDir, deleted.photo);
+      res.status(204).end();
+    })
+    .all(methodNotAllowed(['GET', 'PATCH', 'DELETE']));
 
   return router;
 }
