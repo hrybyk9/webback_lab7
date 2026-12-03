@@ -4,6 +4,7 @@ const path = require('path');
 const express = require('express');
 const db = require('./db');
 const { HttpError, methodNotAllowed } = require('./errors');
+const { upload, detectImage, mimeByFileName, savePhoto, deletePhoto } = require('./photos');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
@@ -89,6 +90,41 @@ function createRouter(photoDir) {
   router.route('/SearchForm.html')
     .get((req, res) => res.sendFile(path.join(PUBLIC_DIR, 'SearchForm.html')))
     .all(methodNotAllowed(['GET']));
+
+  // Реєстрація нової речі (форма multipart/form-data: inventory_name, description, photo)
+  router.route('/register')
+    .post(upload.single('photo'), async (req, res) => {
+      // Реєстрація приймає лише формат форми з файлом
+      if (!req.is('multipart/form-data')) {
+        throw new HttpError(400, 'Очікується тіло у форматі multipart/form-data');
+      }
+      const body = req.body || {};
+      const name = checkName(body.inventory_name);
+      const description = body.description === undefined ? '' : checkDescription(body.description);
+
+      // Фото необов'язкове. Порожнє поле файлу у формі multer пропускає (req.file немає).
+      let photo = null;
+      if (req.file) {
+        const type = checkImage(req.file);
+        photo = await savePhoto(photoDir, req.file.buffer, type);
+      }
+
+      let item;
+      try {
+        item = await db.one(
+          'INSERT INTO items (name, description, photo) VALUES ($1, $2, $3) RETURNING *',
+          [name, description, photo],
+        );
+      } catch (err) {
+        // Запис у базу не вдався — прибираємо щойно збережений файл, щоб не лишався "сиротою"
+        await deletePhoto(photoDir, photo);
+        throw err;
+      }
+
+      // 201 Created + заголовок Location з адресою нової речі
+      res.status(201).location(`/inventory/${item.id}`).json(toJson(req, item));
+    })
+    .all(methodNotAllowed(['POST']));
 
   return router;
 }
