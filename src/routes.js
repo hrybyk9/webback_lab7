@@ -126,7 +126,7 @@ function createRouter(photoDir) {
     })
     .all(methodNotAllowed(['POST']));
 
-      // Перелік усіх речей
+  // Перелік усіх речей
   router.route('/inventory')
     .get(async (req, res) => {
       const items = await db.any('SELECT * FROM items ORDER BY id');
@@ -209,6 +209,23 @@ function createRouter(photoDir) {
       res.json(toJson(req, updated));
     })
     .all(methodNotAllowed(['GET', 'PUT']));
+
+  // Пошук через форму пошуку: GET /search?id=1&includePhoto=on
+  router.route('/search')
+    .get(async (req, res) => {
+      if (req.query.id === undefined || req.query.id === '') {
+        throw new HttpError(400, 'Параметр id обов\'язковий');
+      }
+      const item = await findItem(parseId(req.query.id));
+      const result = toJson(req, item);
+
+      // Вимкнений прапорець браузер НЕ надсилає взагалі, увімкнений — includePhoto=on
+      if (req.query.includePhoto === undefined) {
+        delete result.photo_url;
+      }
+      res.json(result);
+    })
+    .all(methodNotAllowed(['GET']));
 
   return router;
 }
