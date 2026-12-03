@@ -179,6 +179,37 @@ function createRouter(photoDir) {
     })
     .all(methodNotAllowed(['GET', 'PATCH', 'DELETE']));
 
+  // Фото речі як підресурс: отримати і замінити
+  router.route('/inventory/:id/photo')
+    .get(async (req, res) => {
+      const item = await findItem(parseId(req.params.id));
+      if (!item.photo) {
+        throw new HttpError(404, `У речі з id ${item.id} ще немає фото`);
+      }
+      // Content-Type: image/... і БЕЗ Content-Disposition: attachment —
+      // тому браузер показує зображення, а не пропонує його завантажити
+      res.type(mimeByFileName(item.photo));
+      res.sendFile(path.join(photoDir, item.photo));
+    })
+    .put(upload.single('photo'), async (req, res) => {
+      const id = parseId(req.params.id);
+      if (!req.is('multipart/form-data')) {
+        throw new HttpError(400, 'Очікується тіло у форматі multipart/form-data з полем photo');
+      }
+      const type = checkImage(req.file);
+      const item = await findItem(id);
+
+      const newPhoto = await savePhoto(photoDir, req.file.buffer, type);
+      const updated = await db.one(
+        'UPDATE items SET photo = $1 WHERE id = $2 RETURNING *',
+        [newPhoto, id],
+      );
+      // Старе фото більше нікому не потрібне — видаляємо файл
+      await deletePhoto(photoDir, item.photo);
+      res.json(toJson(req, updated));
+    })
+    .all(methodNotAllowed(['GET', 'PUT']));
+
   return router;
 }
 
