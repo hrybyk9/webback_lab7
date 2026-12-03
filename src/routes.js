@@ -126,6 +126,22 @@ function createRouter(photoDir) {
     })
     .all(methodNotAllowed(['POST']));
 
+      // Перелік усіх речей
+  router.route('/inventory')
+    .get(async (req, res) => {
+      const items = await db.any('SELECT * FROM items ORDER BY id');
+      res.json(items.map((item) => toJson(req, item)));
+    })
+    .all(methodNotAllowed(['GET']));
+
+  // Одна річ: поки що лише отримати (PATCH і DELETE додамо далі)
+  router.route('/inventory/:id')
+    .get(async (req, res) => {
+      const item = await findItem(parseId(req.params.id));
+      res.json(toJson(req, item));
+    })
+    .all(methodNotAllowed(['GET']));
+
   return router;
 }
 
