@@ -1,0 +1,48 @@
+services:
+  # База даних PostgreSQL
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB беруться з .env
+    env_file: .env
+    volumes:
+      # Іменований том: дані бази не зникають після docker compose down
+      - pgdata:/var/lib/postgresql/data
+      # Скрипт створення таблиці; виконується лише при першому запуску з порожнім томом
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # Сервер чекає, поки база справді почне приймати з'єднання
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  # Сервер Express
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Усередині мережі Docker база доступна за іменем сервісу
+      DB_HOST: db
+    # Значення ${...} compose підставляє з файлу .env.
+    # nodemon запускає node з інспектором; 0.0.0.0 — щоб до інспектора можна було підключитися ззовні контейнера
+    command: npx nodemon --inspect=0.0.0.0:9229 src/main.js --host ${HOST} --port ${PORT} --dir ${PHOTO_DIR}
+    ports:
+      - "${PORT}:${PORT}"
+      - "9229:9229"
+    volumes:
+      # Прив'язаний том (bind mount): папка проєкту з диска видна в контейнері як /app,
+      # тому зміна файлу одразу помітна для nodemon і сервер перезапускається
+      - .:/app
+      # Анонімний том поверх /app/node_modules: модулі беруться з образу, а не з диска
+      - /app/node_modules
+      # Іменований том для фото: файли не зникають після docker compose down
+      - photos:/app/photos
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  photos:
